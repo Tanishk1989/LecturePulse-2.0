@@ -243,7 +243,7 @@ export async function triggerLectureProcessing(
           try {
             cleanedText = await cleanTranscript(extractedText)
           } catch (cleanErr) {
-            console.error('Transcript cleanup failed, falling back to raw:', cleanErr)
+            console.error('Transcript cleanup unavailable; preserving original transcript.')
             cleanedText = extractedText
           }
         }
@@ -290,7 +290,7 @@ export async function triggerLectureProcessing(
       }
     }
 
-    const titlePromise = await
+    const titlePromise =
       sourceText
         ? (async () => {
             try {
@@ -308,7 +308,7 @@ export async function triggerLectureProcessing(
                 try {
                   smartTitle = await generateSmartTitle(sourceText)
                 } catch (titleErr) {
-                  console.error('AI title generation failed, falling back:', titleErr)
+                  console.error('Title generation unavailable; preserving fallback title.')
                   smartTitle = getCleanedFallbackTitle(currentLecture.title)
                 }
 
@@ -324,10 +324,12 @@ export async function triggerLectureProcessing(
                 }
               }
             } catch (titleGenErr) {
-              console.error('Failed in title generation lifecycle:', titleGenErr)
+              console.error('Title update unavailable; preserving existing title.')
             }
           })()
         : Promise.resolve()
+
+    await titlePromise
 
     // Process notes if requested
     if (generateNotes && sourceText) {
@@ -394,8 +396,6 @@ export async function triggerLectureProcessing(
       }
     }
 
-    await titlePromise
-
     if (sourceText) {
       // Durable checkpoints are retried by the parent job after a crash. A job is
       // complete only when all required stages have committed successfully.
@@ -423,7 +423,7 @@ export async function triggerLectureProcessing(
     })
   } catch (error) {
     await options.assertActive?.()
-    console.error(`Error processing lecture ${lectureId}:`, error)
+    console.error('Lecture processing failed; durable queue will apply bounded recovery.')
     await prisma.lecture.update({
       where: { id: lectureId },
       data: { status: 'failed' }

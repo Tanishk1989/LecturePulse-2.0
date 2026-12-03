@@ -5,7 +5,22 @@ const require=createRequire(import.meta.url)
 const {fencedProcessingClient}=require('../dist/services/processingFence.js')
 const {runProcessingStage}=require('../dist/services/processingStages.js')
 const {pagination}=require('../dist/utils/pagination.js')
+const {createDependencyProbe}=require('../dist/services/dependencyProbe.js')
 const lease={lectureId:'lecture',userId:'owner',token:'current-worker'}
+
+test('readiness detects runtime outages, recovers and bounds/coalesces hanging probes',async()=>{
+  let unavailable=false,calls=0
+  const probe=createDependencyProbe(async()=>{calls++;if(unavailable)throw Error('private connection data')},0)
+  assert.equal(await probe(),true)
+  unavailable=true;assert.equal(await probe(),false)
+  unavailable=false;assert.equal(await probe(),true)
+  assert.equal(calls,3)
+  let checks=0
+  const stuck=createDependencyProbe(()=>{checks++;return new Promise(()=>{})},2000,10)
+  assert.deepEqual(await Promise.all([stuck(),stuck(),stuck()]),[false,false,false])
+  assert.equal(await stuck(),false)
+  assert.equal(checks,1)
+})
 
 test('fenced writes lock the lease inside the write transaction and reject stale workers',async()=>{
   const events=[]

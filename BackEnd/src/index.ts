@@ -28,6 +28,7 @@ import { isFfmpegAvailable } from './services/audioConvertService'
 import { isBundledYouTubeDownloaderAvailable } from './services/youtubeService'
 import { recoverProcessingJobs, startProcessingWorker } from './services/processingQueue'
 import { createReadiness } from './services/readiness'
+import {createDependencyProbe} from './services/dependencyProbe'
 
 ensureUploadDirs()
 
@@ -35,6 +36,10 @@ const app = express()
 const PORT = process.env.PORT || 5000
 const audioConversionAvailable = isFfmpegAvailable()
 const readiness = createReadiness()
+const probeDatabase = createDependencyProbe(() => prisma.$transaction(async tx => {
+  await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '3000ms'")
+  await tx.$queryRaw`SELECT 1`
+}, {maxWait: 3000, timeout: 4000}))
 
 app.use(cors())
 app.use(express.json({ limit: '128kb' }))
@@ -71,12 +76,7 @@ app.get('/', (_req, res) => {
 
 app.get('/api/health', async (_req, res) => {
   // Readiness must reflect current dependency state, not only a successful boot.
-  try {
-    await prisma.$transaction(async tx => {
-      await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '3000ms'")
-      await tx.$queryRaw`SELECT 1`
-    }, {maxWait: 3000, timeout: 4000})
-  } catch {
+  if (!await probeDatabase()) {
     res.setHeader('Retry-After', '30')
     res.status(503).json({status: 'unhealthy', code: 'DB_UNAVAILABLE', error: 'Database temporarily unavailable.'})
     return

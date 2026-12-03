@@ -122,7 +122,7 @@ export function useTranscription(
         setPhase('completed')
         setTranscriptionProgress({ stage: 'saving', progress: 100, step: 'ready' })
         if (processingStatus.stage === 'failed') {
-          setError('The transcript is ready, but remaining processing failed. Retry to finish generating notes.')
+          setError('The transcript is ready, but remaining processing failed. Retry to finish the remaining study-material stages.')
         }
       } else if (processingStatus.isProcessing) {
         setPhase('transcribing')
