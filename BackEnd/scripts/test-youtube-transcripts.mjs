@@ -102,6 +102,8 @@ test('lecture pipeline saves provider transcript durably and does not download b
   const audio = require('../dist/services/transcribeService.js')
   const speakers = require('../dist/services/speakerDetectionService.js')
   const rag = require('../dist/services/ragService.js')
+  const stages = require('../dist/services/processingStages.js')
+  const concepts = require('../dist/services/conceptExtractor.js')
   const originals = []
   const mock = (object, property, value) => { originals.push([object, property, object[property]]); object[property] = value }
   const updates = []
@@ -123,6 +125,8 @@ test('lecture pipeline saves provider transcript durably and does not download b
     mock(audio, 'transcribeFromUrl', async () => { throw new Error('Must not call Whisper') })
     mock(speakers, 'detectSpeakersInSegments', async segments => segments)
     mock(rag, 'indexLectureRag', async () => 1)
+    mock(stages, 'runProcessingStage', async (_db,_id,_uid,_stage,_source,work) => work())
+    mock(concepts, 'extractAndStoreConcepts', async () => {})
     const groq = require('../dist/services/groq.js')
     mock(groq, 'groqChatCompletion', async (_, text) => text)
     const { triggerLectureProcessing } = require('../dist/services/processingService.js')

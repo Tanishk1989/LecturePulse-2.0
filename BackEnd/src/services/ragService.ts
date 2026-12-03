@@ -1,7 +1,9 @@
 import { prisma } from '../config/db'
 import { chunkTranscript, rankChunks } from './lexicalRetrieval'
+import type { PrismaClient } from '@prisma/client'
 
-export async function indexLectureRag(lectureId: string, userId: string, transcript: string): Promise<number> {
+export async function indexLectureRag(lectureId: string, userId: string, transcript: string, database: PrismaClient = prisma): Promise<number> {
+  const prisma = database
   const lecture = await prisma.lecture.findFirst({ where: { id: lectureId, userId }, select: { id: true } })
   if (!lecture) return 0
   const chunks = chunkTranscript(transcript)

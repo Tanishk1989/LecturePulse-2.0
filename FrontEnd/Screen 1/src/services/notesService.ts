@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/api'
+import {fetchCollection} from '@/lib/paginatedCollection'
 import type {
   CreateNotesInput,
   LectureNotes,
@@ -21,12 +22,9 @@ export async function getNotesByLectureId(
 }
 
 export async function getUserNotes(userId: string): Promise<LectureNotes[]> {
-  try {
-    const data = await apiFetch<LectureNotesRow[]>('/notes')
-    return data.map(mapRowToNotes)
-  } catch {
-    return []
-  }
+  void userId // Backend derives ownership from the verified token.
+  const data = await fetchCollection<LectureNotesRow>('/notes')
+  return data.map(mapRowToNotes)
 }
 
 export async function getNotesCount(userId: string): Promise<number> {

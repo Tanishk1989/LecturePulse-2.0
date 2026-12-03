@@ -2,6 +2,7 @@ import { groqChatCompletion } from './groq'
 import { parseJsonFromAi } from '../utils/parseJsonFromAi'
 import { prisma } from '../config/db'
 import { normalizeOutputLanguage, type AiOutputLanguage } from './outputLanguage'
+import type { PrismaClient } from '@prisma/client'
 
 export interface ExtractedConcept {
   name: string
@@ -83,7 +84,9 @@ export async function extractAndStoreConcepts(
   userId: string,
   transcript: string,
   options?: { outputLanguage?: string },
+  database: PrismaClient = prisma,
 ): Promise<void> {
+  const prisma = database
   const outputLanguage = normalizeOutputLanguage(options?.outputLanguage)
   await prisma.lecture.update({
     where: { id: lectureId },
@@ -154,7 +157,7 @@ export async function extractAndStoreConcepts(
     })
 
     const { syncCrossLectureLinks } = await import('./crossLectureService')
-    await syncCrossLectureLinks(userId)
+    await syncCrossLectureLinks(userId, prisma)
   } catch (error) {
     await prisma.lecture.update({
       where: { id: lectureId },

@@ -7,8 +7,11 @@ import { enqueueProcessingJob, getProcessingJob, runProcessingQueueOnce } from '
 import { aiRequestLimit } from '../middleware/aiRequestLimit'
 import { sendRouteError } from '../utils/apiError'
 import { deriveProcessingStatus, isProcessingStale } from '../utils/processingStatus'
+import {pagination} from '../utils/pagination'
+import {validateStatus} from '../middleware/statusValidation'
 
 const router = Router()
+router.use(validateStatus(['uploaded', 'processing', 'completed', 'failed']))
 
 // GET /api/lectures - List all lectures for the authenticated user
 router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -18,7 +21,7 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
   try {
     const lectures = await prisma.lecture.findMany({
       where: { userId },
-      orderBy: { createdAt: 'desc' },
+      ...pagination(req.query),
     })
     const activeJobs = await prisma.$queryRaw<Array<{ lecture_id: string }>>`
       SELECT lecture_id FROM processing_jobs WHERE user_id=${userId} AND state IN ('queued','running')`
@@ -271,7 +274,7 @@ router.post('/:id/process', requireAuth, aiRequestLimit, async (req: Authenticat
         typeof transcriptionLanguage === 'string' ? transcriptionLanguage : undefined,
       outputLanguage: typeof outputLanguage === 'string' ? outputLanguage : undefined,
     })
-    void runProcessingQueueOnce()
+    if (process.env.PROCESS_ROLE !== 'api') void runProcessingQueueOnce()
 
     res.status(202).json({ status: 'processing', id })
   } catch (error) {

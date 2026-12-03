@@ -1,10 +1,15 @@
 import { prisma } from '../config/db'
+import type {PrismaClient} from '@prisma/client'
 
 function normalizeConceptName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, ' ')
 }
 
-export async function syncCrossLectureLinks(userId: string): Promise<number> {
+export async function syncCrossLectureLinks(userId: string, database: PrismaClient = prisma): Promise<number> {
+  return database.$transaction(async tx => {
+  // Serializes cross-link replacement for this user's concurrent lectures.
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))::text`
+  const prisma = tx
   const concepts = await prisma.kgConcept.findMany({
     where: { userId },
     select: { id: true, name: true, lectureId: true },
@@ -52,6 +57,7 @@ export async function syncCrossLectureLinks(userId: string): Promise<number> {
   }
 
   return crossLinks.length
+  })
 }
 
 export function getRelatedLectureIds(

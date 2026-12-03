@@ -26,7 +26,6 @@ import { prisma } from './config/db'
 import { resolveApiError } from './utils/apiError'
 import { isFfmpegAvailable } from './services/audioConvertService'
 import { isBundledYouTubeDownloaderAvailable } from './services/youtubeService'
-import { initializePersistenceSchema } from './services/persistenceSchema'
 import { recoverProcessingJobs, startProcessingWorker } from './services/processingQueue'
 import { createReadiness } from './services/readiness'
 
@@ -70,7 +69,18 @@ app.get('/', (_req, res) => {
   })
 })
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', async (_req, res) => {
+  // Readiness must reflect current dependency state, not only a successful boot.
+  try {
+    await prisma.$transaction(async tx => {
+      await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '3000ms'")
+      await tx.$queryRaw`SELECT 1`
+    }, {maxWait: 3000, timeout: 4000})
+  } catch {
+    res.setHeader('Retry-After', '30')
+    res.status(503).json({status: 'unhealthy', code: 'DB_UNAVAILABLE', error: 'Database temporarily unavailable.'})
+    return
+  }
   if (!readiness.isReady()) {
     const failure = readiness.failure()
     res.setHeader('Retry-After', '30')
@@ -147,12 +157,11 @@ async function startServer() {
     try {
       await initializeStorage()
       await connectDatabase(1)
-      await initializePersistenceSchema()
       await initializePushKeys()
       await recoverProcessingJobs()
       if (stopped) return
-      const stopWorker = startProcessingWorker()
-      const stopPush = startPushWorker()
+      const stopWorker = process.env.PROCESS_ROLE === 'api' ? () => {} : startProcessingWorker()
+      const stopPush = process.env.PROCESS_ROLE === 'api' ? () => {} : startPushWorker()
       stopWorkers = () => { stopWorker(); stopPush() }
       readiness.markReady()
       console.log('Service initialization: READY')

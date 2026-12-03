@@ -3,7 +3,7 @@ services:
     name: lecturepulse-api-tanishk
     runtime: node
     rootDir: BackEnd
-    buildCommand: npm ci --include=dev && npm run build
+    buildCommand: npm ci --include=dev && npm run build && npm run migrate:deploy
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:

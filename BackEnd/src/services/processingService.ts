@@ -1,4 +1,6 @@
-import { prisma } from '../config/db'
+import { prisma as database } from '../config/db'
+import { fencedProcessingClient, type ProcessingLease } from './processingFence'
+import {runProcessingStage} from './processingStages'
 import { generateStructuredNotes } from './notesGenerator'
 import { extractAndStoreConcepts } from './conceptExtractor'
 import { transcribeFromUrl } from './transcribeService'
@@ -16,6 +18,7 @@ export interface ProcessLectureOptions {
   transcriptionLanguage?: string
   outputLanguage?: string
   assertActive?: () => Promise<void>
+  lease?: ProcessingLease
 }
 
 export { parseYouTubeVideoId, isYouTubeUrl }
@@ -126,6 +129,7 @@ export async function triggerLectureProcessing(
   userId: string,
   options: ProcessLectureOptions = {}
 ): Promise<void> {
+  const prisma = fencedProcessingClient(database, options.lease)
   const generateNotes = options.generateNotes !== false
   const forceRetranscribe = options.forceRetranscribe === true
   const transcriptionLanguage =
@@ -267,32 +271,6 @@ export async function triggerLectureProcessing(
           data: { status: 'completed' }
         })
 
-        if (segments.length > 0) {
-          void (async () => {
-            try {
-              const { detectSpeakersInSegments } = await import('./speakerDetectionService')
-              const labeled = await detectSpeakersInSegments(segments, {
-                subject: lecture.subject || undefined,
-                useLlm: true,
-              })
-              await prisma.transcript.update({
-                where: { id: transcript.id },
-                data: { segments: labeled as object, updatedAt: new Date() },
-              })
-            } catch (speakerErr) {
-              console.error('Speaker detection failed, saving without labels:', speakerErr)
-            }
-          })()
-        }
-
-        void (async () => {
-          try {
-            const { indexLectureRag } = await import('./ragService')
-            await indexLectureRag(lectureId, userId, cleanedText)
-          } catch (ragErr) {
-            console.error('RAG indexing failed:', ragErr)
-          }
-        })()
       } catch (err: any) {
         await options.assertActive?.()
         const msg = formatGroqError(err)
@@ -312,7 +290,7 @@ export async function triggerLectureProcessing(
       }
     }
 
-    const titlePromise =
+    const titlePromise = await
       sourceText
         ? (async () => {
             try {
@@ -400,9 +378,6 @@ export async function triggerLectureProcessing(
             }
           })
 
-          void extractAndStoreConcepts(lectureId, userId, sourceText, { outputLanguage }).catch((kgErr) => {
-            console.error(`Knowledge graph extraction failed for lecture ${lectureId}:`, kgErr)
-          })
         } catch (err: any) {
           await options.assertActive?.()
           const msg = formatGroqError(err)
@@ -422,20 +397,23 @@ export async function triggerLectureProcessing(
     await titlePromise
 
     if (sourceText) {
-      const conceptCount = await prisma.kgConcept.count({ where: { lectureId, userId } })
-      const lectureMeta = await prisma.lecture.findFirst({
-        where: { id: lectureId },
-        select: { kgStatus: true },
+      // Durable checkpoints are retried by the parent job after a crash. A job is
+      // complete only when all required stages have committed successfully.
+      await runProcessingStage(prisma, lectureId, userId, 'rag', sourceText, async () => {
+        const {indexLectureRag} = await import('./ragService')
+        await indexLectureRag(lectureId, userId, sourceText, prisma)
       })
-      if (
-        conceptCount === 0 &&
-        lectureMeta?.kgStatus !== 'extracting' &&
-        lectureMeta?.kgStatus !== 'completed'
-      ) {
-        void extractAndStoreConcepts(lectureId, userId, sourceText, { outputLanguage }).catch((kgErr) => {
-          console.error(`Knowledge graph extraction failed for lecture ${lectureId}:`, kgErr)
-        })
-      }
+      await runProcessingStage(prisma, lectureId, userId, 'speakers', sourceText, async () => {
+        const saved = await prisma.transcript.findFirst({where: {lectureId, userId}})
+        if (saved && Array.isArray(saved.segments) && saved.segments.length) {
+          const {detectSpeakersInSegments} = await import('./speakerDetectionService')
+          const labeled = await detectSpeakersInSegments(saved.segments as any[], {subject: lecture.subject || undefined, useLlm: true})
+          await prisma.transcript.update({where: {id: saved.id}, data: {segments: labeled as object}})
+        }
+      })
+      await runProcessingStage(prisma, lectureId, userId, 'concepts', sourceText + outputLanguage, async () => {
+        await extractAndStoreConcepts(lectureId, userId, sourceText, {outputLanguage}, prisma)
+      })
     }
 
     await options.assertActive?.()

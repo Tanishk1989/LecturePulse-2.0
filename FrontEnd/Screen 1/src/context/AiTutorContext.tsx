@@ -204,7 +204,9 @@ export function AiTutorProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user || lectures.length === 0) return
-    void ensureContext()
+    // Prefetch is optional. Keep the cache unset on failure; an explicit Ask
+    // retries and reports its error through the existing user-visible handler.
+    void ensureContext().catch(() => {})
   }, [ensureContext, lectures.length, user])
 
   useEffect(() => {

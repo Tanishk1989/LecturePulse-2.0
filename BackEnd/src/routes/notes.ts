@@ -3,8 +3,11 @@ import { prisma } from '../config/db'
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth'
 import { sendRouteError } from '../utils/apiError'
 import { requireLectureOwner } from '../middleware/lectureOwner'
+import {pagination} from '../utils/pagination'
+import {validateStatus} from '../middleware/statusValidation'
 
 const router = Router()
+router.use(validateStatus(['idle', 'generating', 'completed', 'failed']))
 
 // GET /api/notes - List all notes for the authenticated user
 router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -14,7 +17,7 @@ router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) =>
   try {
     const notes = await prisma.lectureNote.findMany({
       where: { userId, lecture: { userId } },
-      orderBy: { updatedAt: 'desc' },
+      ...pagination(req.query),
     })
     res.json(notes)
   } catch (error) {
@@ -84,18 +87,10 @@ router.post('/', requireAuth, requireLectureOwner(), async (req: AuthenticatedRe
       status: status || 'completed',
     }
 
-    if (existing) {
-      const updated = await prisma.lectureNote.update({
-        where: { id: existing.id },
-        data: payload,
-      })
-      return res.json(updated)
-    } else {
-      const created = await prisma.lectureNote.create({
-        data: payload,
-      })
-      return res.status(201).json(created)
-    }
+    const saved = await prisma.lectureNote.upsert({
+      where: {lectureId_userId: {lectureId, userId}}, create: payload, update: payload,
+    })
+    return res.status(existing ? 200 : 201).json(saved)
   } catch (error) {
     return sendRouteError(res, error, 'Failed to save notes.')
   }

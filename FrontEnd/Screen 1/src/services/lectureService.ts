@@ -13,6 +13,7 @@ import type {
 import { mapRowToLecture } from '@/types/lecture'
 import { extractAudioToWav } from '@/lib/uploadUtils'
 import { apiFetch } from '@/lib/api'
+import {fetchCollection} from '@/lib/paginatedCollection'
 
 function getExtension(mediaKind: string, mimeType?: string, filename?: string): string {
   if (filename?.includes('.')) {
@@ -141,8 +142,8 @@ export async function createLecture(input: CreateLectureInput): Promise<LectureR
 
 export async function getUserLectures(userId: string): Promise<LectureRecording[]> {
   void userId // Ownership is enforced by the authenticated backend.
-  const data = await apiFetch<LectureRow[]>('/lectures')
-  return data.map(mapRowToLecture)
+  const data = await fetchCollection<LectureRow>('/lectures')
+  return data.map(mapRowToLecture).sort((a,b) => Date.parse(b.createdAt)-Date.parse(a.createdAt))
 }
 
 export async function deleteLecture(userId: string, lectureId: string): Promise<void> {

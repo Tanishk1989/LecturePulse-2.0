@@ -65,7 +65,11 @@ test('legitimate owners can save notes and transcript without trusting body user
   await withServer(async ({request, stub}) => {
     for (const [path, model] of [['/notes',prisma.lectureNote], ['/transcripts',prisma.transcript]]) {
       stub(model,'findFirst',async query => {assert.deepEqual(query.where,{lectureId:'owned',userId:'alice'});return null})
-      stub(model,'create',async ({data}) => {assert.equal(data.userId,'alice'); return {id:'saved',...data}})
+      stub(model,'upsert',async ({where,create:data,update}) => {
+        assert.deepEqual(where,{lectureId_userId:{lectureId:'owned',userId:'alice'}})
+        assert.deepEqual(update,data)
+        assert.equal(data.userId,'alice');return {id:'saved',...data}
+      })
       const result = await request(path, {lectureId:'owned',userId:'bob',text:'owned transcript',summary:'owned notes'})
       assert.equal(result.status,201)
       assert.equal(result.body.userId,'alice')

@@ -3,8 +3,11 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "overrides": { "@grpc/grpc-js": "~1.13.6" },
+  "overrides": {
+    "@grpc/grpc-js": "~1.13.6"
+  },
   "scripts": {
+    "test:e2e": "playwright test",
     "test:processing-status": "node --test scripts/test-processing-status.mjs",
     "test:features": "node --test scripts/test-feature-recovery.mjs scripts/test-collection-recovery.mjs",
     "test:push": "node --test scripts/test-push-worker.mjs",
@@ -32,6 +35,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.1",
     "@types/node": "^24.13.2",
     "@types/react": "^19.2.14",

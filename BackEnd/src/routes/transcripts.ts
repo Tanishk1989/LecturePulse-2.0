@@ -3,8 +3,10 @@ import { prisma } from '../config/db'
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth'
 import { sendRouteError } from '../utils/apiError'
 import { requireLectureOwner } from '../middleware/lectureOwner'
+import {validateStatus} from '../middleware/statusValidation'
 
 const router = Router()
+router.use(validateStatus(['processing', 'completed', 'failed']))
 
 // GET /api/transcripts - Get all transcripts for the authenticated user
 router.get('/', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -76,18 +78,10 @@ router.post('/', requireAuth, requireLectureOwner(), async (req: AuthenticatedRe
       status: status || 'completed',
     }
 
-    if (existing) {
-      const updated = await prisma.transcript.update({
-        where: { id: existing.id },
-        data: payload,
-      })
-      return res.json(updated)
-    } else {
-      const created = await prisma.transcript.create({
-        data: payload,
-      })
-      return res.status(201).json(created)
-    }
+    const saved = await prisma.transcript.upsert({
+      where: {lectureId_userId: {lectureId, userId}}, create: payload, update: payload,
+    })
+    return res.status(existing ? 200 : 201).json(saved)
   } catch (error) {
     return sendRouteError(res, error, 'Failed to save transcript.')
   }
