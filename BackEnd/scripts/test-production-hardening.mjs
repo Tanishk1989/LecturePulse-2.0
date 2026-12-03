@@ -67,6 +67,26 @@ test('pagination bounds response sizes and accepts only safe cursors',()=>{
   assert.equal(pagination({cursor:'../secret'}).cursor,undefined)
 })
 
+test('chunk progress is owner-scoped and a rejected fenced write stops provider calls',async()=>{
+  const storage=require('../dist/config/storage.js')
+  const groq=require('../dist/services/groq.js')
+  const {transcribeFromUrl}=require('../dist/services/transcribeService.js')
+  const originalRead=storage.readFileBufferFromUrl, originalTranscribe=groq.groqTranscribeBuffer
+  let providerCalls=0
+  const bytes=610*16000*2, wav=Buffer.alloc(44+bytes)
+  wav.write('RIFF',0);wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8)
+  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22)
+  wav.writeUInt32LE(16000,24);wav.writeUInt32LE(32000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34)
+  wav.write('data',36);wav.writeUInt32LE(bytes,40)
+  try {
+    storage.readFileBufferFromUrl=async()=>wav
+    groq.groqTranscribeBuffer=async()=>{providerCalls++;return {text:'Not called'}}
+    const db={transcript:{findFirst:async query=>{assert.deepEqual(query.where,{lectureId:'lecture',userId:'owner'});return {id:'transcript'}},update:async()=>{throw Error('Processing lease expired.')}}}
+    await assert.rejects(transcribeFromUrl('https://fixture.invalid/audio.wav',undefined,'lecture',undefined,{db,userId:'owner'}),/lease expired/)
+    assert.equal(providerCalls,0)
+  } finally {storage.readFileBufferFromUrl=originalRead;groq.groqTranscribeBuffer=originalTranscribe}
+})
+
 test('PostgreSQL: replaced/expired owners cannot mutate data through a fenced client',
   {skip:process.env.RUN_PERSISTENCE_DB_TEST!=='true'},async()=>{
   const {prisma}=require('../dist/config/db.js')

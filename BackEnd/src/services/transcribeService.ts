@@ -1,6 +1,6 @@
 import { groqTranscribeBuffer } from './groq'
 import { readFileBufferFromUrl } from '../config/storage'
-import { prisma } from '../config/db'
+import type {PrismaClient} from '@prisma/client'
 import { convertBufferToMonoWav } from './audioConvertService'
 import { parseWavHeader, splitWavBuffer, type WavHeaderInfo } from './wavAudio'
 
@@ -14,6 +14,7 @@ function extensionFromContentType(contentType: string | null): string {
 }
 
 const GROQ_MAX_BYTES = 20 * 1024 * 1024 // stay under Groq's ~25MB limit
+interface ProcessingContext {db: PrismaClient; userId: string; assertActive?: () => Promise<void>}
 
 async function prepareWavBuffer(
   buffer: Buffer,
@@ -49,6 +50,7 @@ async function transcribeWavInChunks(
   language: string | undefined,
   lectureId: string | undefined,
   subject: string | undefined,
+  context?: ProcessingContext,
 ): Promise<{
   text: string
   language?: string
@@ -63,23 +65,25 @@ async function transcribeWavInChunks(
   let resolvedLanguage = language || 'en'
 
   for (let i = 0; i < totalChunks; i++) {
+    await context?.assertActive?.()
     if (wavChunks[i].buffer.length > GROQ_MAX_BYTES) {
       throw new Error(
         `Internal chunking error: part ${i + 1} is still too large. Contact support.`,
       )
     }
 
-    if (lectureId) {
+    if (lectureId && context) {
       try {
-        const existing = await prisma.transcript.findFirst({ where: { lectureId } })
+        const existing = await context.db.transcript.findFirst({ where: { lectureId, userId: context.userId } })
         if (existing) {
-          await prisma.transcript.update({
+          await context.db.transcript.update({
             where: { id: existing.id },
             data: { status: `transcribing_part_${i + 1}_of_${totalChunks}` },
           })
         }
       } catch (dbErr) {
-        console.error('Failed to update chunk status in database:', dbErr)
+        // Losing the fenced claim must stop work, not be treated as cosmetic progress failure.
+        throw dbErr
       }
     }
 
@@ -123,6 +127,7 @@ export async function transcribeFromUrl(
   language?: string,
   lectureId?: string,
   subject?: string,
+  context?: ProcessingContext,
 ): Promise<{
   text: string
   language?: string
@@ -158,7 +163,7 @@ export async function transcribeFromUrl(
   // Provider failures must not restart a completed chunk sequence or duplicate billing.
   const { buffer: workingBuffer, wavInfo } = prepared
   if (wavInfo.duration > 600 || workingBuffer.length > GROQ_MAX_BYTES) {
-    return transcribeWavInChunks(workingBuffer, wavInfo, language, lectureId, subject)
+    return transcribeWavInChunks(workingBuffer, wavInfo, language, lectureId, subject, context)
   }
   return groqTranscribeBuffer(workingBuffer, 'audio.wav', 'audio/wav', language, subject)
 }

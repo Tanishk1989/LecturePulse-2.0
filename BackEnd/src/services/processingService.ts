@@ -220,6 +220,7 @@ export async function triggerLectureProcessing(
             transcriptionLanguage,
             lectureId,
             lecture.subject || undefined,
+            {db: prisma, userId, assertActive: options.assertActive},
           )
           extractedText = transcriptionResult.text?.trim() ?? ''
           language = transcriptionResult.language ?? 'en'
